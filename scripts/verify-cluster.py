@@ -104,7 +104,7 @@ def main():
     replica = replicas[0]
     assert sql(primary,'SELECT pg_is_in_recovery()') == 'f'
     assert sql(replica,'SELECT pg_is_in_recovery()') == 't'
-    assert int(sql(primary,"SELECT count(*) FROM pg_stat_replication WHERE state='streaming'")) >= 1
+    wait(lambda: int(sql(primary,"SELECT count(*) FROM pg_stat_replication WHERE state='streaming'")) >= 1)
     record('primary and streaming replica', {'primary':primary,'replica':replica})
     marker = 'verification-'+uuid.uuid4().hex
     created = request('/api/tasks','POST',{'title':marker,'priority':'high'})

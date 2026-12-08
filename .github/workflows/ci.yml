@@ -1,0 +1,104 @@
+name: Test, build and security
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+        env:
+          POSTGRES_USER: taskmanager
+          POSTGRES_DB: taskmanager_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U taskmanager -d taskmanager_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Record resolved dependencies for transitive vulnerability scanning
+        run: python -m pip freeze > requirements-resolved.txt
+      - name: SQLite API and persistence tests
+        run: python -m pytest -q
+      - name: PostgreSQL API integration tests
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://taskmanager@127.0.0.1:5432/taskmanager_test
+        run: python -m pytest -q
+      - name: Frontend syntax
+        run: node --check app/static/app.js
+      - name: Browser CRUD and responsive screenshots
+        run: |
+          python -m playwright install --with-deps chromium
+          python -m scripts.test-browser
+      - name: Install checksum-verified scanners
+        run: bash scripts/install-security-tools.sh
+      - name: Gitleaks full history and current files
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          mkdir -p evidence
+          gitleaks git . --redact --exit-code 1 --report-format json --report-path evidence/gitleaks-history.json
+          source_tree=$(mktemp -d)
+          git archive HEAD | tar -x -C "$source_tree"
+          gitleaks dir "$source_tree" --redact --exit-code 1 --report-format json --report-path evidence/gitleaks-files.json
+      - name: Verify the scanners reject negative fixtures
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          python scripts/verify-security-gates.py
+      - name: Install Helm
+        env:
+          HELM_VERSION: v4.3.3
+        run: |
+          bash scripts/install-helm.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Validate Helm chart
+        run: |
+          helm lint helm/task-manager --strict
+          helm template task-manager helm/task-manager --namespace task-manager > /tmp/rendered.yaml
+          python scripts/validate-manifests.py /tmp/rendered.yaml
+      - name: Trivy Dockerfile and rendered Kubernetes configuration
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          mkdir -p /tmp/homework-config evidence
+          cp Dockerfile /tmp/homework-config/
+          cp /tmp/rendered.yaml /tmp/homework-config/
+          trivy config --severity HIGH,CRITICAL --exit-code 1 --format json --output evidence/trivy-config.json /tmp/homework-config
+      - name: Trivy dependencies and filesystem
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output evidence/trivy-fs.json .
+      - name: Build image
+        run: docker build --pull -t task-manager:${{ github.sha }} .
+      - name: Trivy image
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          trivy image --scanners vuln --severity HIGH,CRITICAL --format json --output evidence/trivy-image-all.json task-manager:${{ github.sha }}
+          trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --format json --output evidence/trivy-image.json task-manager:${{ github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: security-reports
+          path: evidence/*.json
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: frontend-screenshots
+          path: evidence/*.png
+          if-no-files-found: ignore

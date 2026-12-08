@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tm.name" . }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {app: {{ include "tm.name" . }}}
+  ports: [{name: http, port: {{ .Values.service.port }}, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "tm.name" . }}
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: {{ include "tm.name" . }}}

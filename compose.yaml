@@ -1,0 +1,18 @@
+# Optional isolated development database. K3s deployment uses CloudNativePG.
+name: kubernetes-task-manager-dev
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: taskmanager
+      POSTGRES_USER: taskmanager
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your shell; never commit it}
+    ports: ["127.0.0.1:55438:5432"]
+    volumes: ["task-manager-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U taskmanager -d taskmanager"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  task-manager-data:

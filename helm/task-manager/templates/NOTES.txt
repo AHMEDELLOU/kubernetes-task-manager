@@ -1,0 +1,6 @@
+Kubernetes Task Manager
+  kubectl -n {{ .Release.Namespace }} get pods,svc,pvc
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "tm.name" . }} 8088:{{ .Values.service.port }} --address 127.0.0.1
+Visit http://localhost:8088
+Database primary endpoint: {{ include "tm.name" . }}-db-rw
+The database Cluster is retained on uninstall to protect homework data.

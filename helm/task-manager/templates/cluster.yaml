@@ -1,0 +1,29 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "tm.name" . }}-db
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  instances: {{ .Values.database.instances }}
+  imageName: {{ .Values.database.image | quote }}
+  enableSuperuserAccess: false
+  primaryUpdateStrategy: unsupervised
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: preferred
+  bootstrap:
+    initdb:
+      database: {{ .Values.database.name | quote }}
+      owner: {{ .Values.database.user | quote }}
+      secret:
+        name: {{ required "Create database.existingSecret first" .Values.database.existingSecret }}
+  storage:
+    size: {{ .Values.database.storage }}
+    storageClass: {{ .Values.database.storageClass }}
+  resources:
+    {{- toYaml .Values.database.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      max_connections: "100"
+      shared_buffers: "128MB"

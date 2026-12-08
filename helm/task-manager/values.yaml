@@ -1,0 +1,25 @@
+replicaCount: 3
+image:
+  repository: task-manager
+  tag: local
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+service:
+  type: ClusterIP
+  port: 80
+database:
+  instances: 2
+  image: ghcr.io/cloudnative-pg/postgresql:17@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
+  name: taskmanager
+  user: taskmanager
+  existingSecret: task-manager-db-auth
+  storage: 2Gi
+  storageClass: local-path
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 512Mi}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+networkPolicy:
+  enabled: true
